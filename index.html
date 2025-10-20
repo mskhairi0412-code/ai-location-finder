@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>AI Location Finder</title>
+    <style>
+      body {
+        font-family: "Inter", Arial, sans-serif;
+        margin: 0;
+        background: #121212;
+        color: #f5f5f5;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+
+      h2, h3 {
+        text-align: center;
+        color: #fff;
+        margin: 10px 0;
+      }
+
+      p {
+        text-align: center;
+        color: #bbb;
+        margin-bottom: 15px;
+      }
+
+      #visitor {
+        background: #00bcd4;
+        color: #000;
+        padding: 6px 14px;
+        border-radius: 20px;
+        font-weight: 600;
+        margin-bottom: 10px;
+      }
+
+      #search-box {
+        width: 90%;
+        max-width: 600px;
+        display: flex;
+        margin: 10px auto;
+      }
+
+      #search-input {
+        flex: 1;
+        padding: 10px 12px;
+        border: none;
+        border-radius: 8px 0 0 8px;
+        outline: none;
+        font-size: 15px;
+      }
+
+      #search-btn {
+        background: #00bcd4;
+        border: none;
+        color: #000;
+        padding: 10px 18px;
+        border-radius: 0 8px 8px 0;
+        cursor: pointer;
+        font-weight: bold;
+      }
+
+      #main {
+        display: flex;
+        width: 95%;
+        max-width: 1300px;
+        gap: 20px;
+      }
+
+      #left {
+        flex: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+
+      #right {
+        flex: 1;
+        background: #181818;
+        border-radius: 10px;
+        padding: 10px;
+        max-height: 80vh;
+        overflow-y: auto;
+        border: 1px solid #2c2c2c;
+      }
+
+      #categories {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+
+      button.category {
+        background: #1e1e1e;
+        color: #fff;
+        border: 1px solid #333;
+        border-radius: 8px;
+        padding: 8px 14px;
+        font-size: 13px;
+        cursor: pointer;
+        transition: background 0.2s;
+      }
+
+      button.category:hover,
+      button.category.active {
+        background: #00bcd4;
+        color: #000;
+      }
+
+      #map {
+        height: 50vh;
+        width: 100%;
+        border-radius: 12px;
+        overflow: hidden;
+        margin-bottom: 10px;
+      }
+
+      #route-info {
+        background: #1e1e1e;
+        border-radius: 10px;
+        padding: 8px 15px;
+        border: 1px solid #2c2c2c;
+        width: 95%;
+        text-align: center;
+        margin-bottom: 20px;
+      }
+
+      #places {
+        width: 100%;
+        display: grid;
+        gap: 10px;
+      }
+
+      .place-card {
+        background: #1e1e1e;
+        padding: 10px 15px;
+        border-radius: 10px;
+        border: 1px solid #2c2c2c;
+        cursor: pointer;
+      }
+
+      .place-card:hover {
+        border-color: #00bcd4;
+        background: #00bcd4;
+        color: #000;
+      }
+
+      .place-name {
+        font-weight: 600;
+        color: #fff;
+        margin-bottom: 4px;
+      }
+
+      .place-details {
+        font-size: 14px;
+        color: #ccc;
+      }
+
+      .star {
+        color: #ffd700;
+      }
+
+      .history-item {
+        background: #1e1e1e;
+        border-radius: 8px;
+        padding: 8px;
+        margin-bottom: 8px;
+        font-size: 14px;
+        border: 1px solid #2c2c2c;
+        cursor: pointer;
+      }
+
+      .history-item:hover {
+        background: #00bcd4;
+        color: #000;
+      }
+
+      .timestamp {
+        font-size: 12px;
+        color: #999;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h2>AI Location Finder</h2>
+    <div id="visitor">Total Visitors: 0</div>
+
+    <div id="search-box">
+      <input type="text" id="search-input" placeholder="Search any place or brand... (e.g. KFC, hospital, Speedmart)" />
+      <button id="search-btn">🔍 Search</button>
+    </div>
+
+    <div id="categories"></div>
+
+    <div id="main">
+      <div id="left">
+        <div id="map"></div>
+        <div id="route-info">🚗 Route info will appear here after clicking a place</div>
+        <h3>Top 5 Nearby Results</h3>
+        <div id="places"></div>
+      </div>
+
+      <div id="right">
+        <h3>Last Visited Places</h3>
+        <div id="history"></div>
+      </div>
+    </div>
+
+    <script>
+      let map, service, userMarker, userLoc, directionsService, directionsRenderer;
+      const historyLog = [];
+
+      // Visitor Counter
+      function updateVisitorCount() {
+        let count = localStorage.getItem("visitorCount");
+        if (!count) count = 0;
+        count = parseInt(count) + 1;
+        localStorage.setItem("visitorCount", count);
+        document.getElementById("visitor").innerText = `Total Visitors: ${count}`;
+      }
+      updateVisitorCount();
+
+      // Combined Category List
+      const googleTypes = [
+        "restaurant","cafe","supermarket","hotel","atm","clinic","minimarket",
+        "attraction","charging station","car repair","car wash","pet store",
+        "clothing store","gas station"
+      ];
+
+      const brandKeywords = [
+        "Speedmart","Mr DIY","7 Eleven","ZUS","Starbucks","McDonald's","KFC",
+        "Baskin Robbins","Ai Cha","TF Mart","Giant","Tesco","Aeon","Mydin",
+        "Pandora","HMI","Padini","Uniqlo","TM","Maxis","Celcom","Digi","U Mobile"
+      ];
+
+      const categories = [...googleTypes, ...brandKeywords];
+      const catContainer = document.getElementById("categories");
+
+      categories.forEach((cat) => {
+        const btn = document.createElement("button");
+        btn.className = "category";
+        btn.innerText = cat;
+        btn.onclick = () => loadCategory(cat, btn);
+        catContainer.appendChild(btn);
+      });
+
+      // Initialize Map
+      function initMap() {
+        map = new google.maps.Map(document.getElementById("map"), {
+          zoom: 15,
+          mapTypeId: "hybrid",
+        });
+        directionsService = new google.maps.DirectionsService();
+        directionsRenderer = new google.maps.DirectionsRenderer({ map: map });
+
+        if (navigator.geolocation) {
+          navigator.geolocation.watchPosition(
+            (pos) => {
+              userLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+              if (!userMarker) {
+                userMarker = new google.maps.Marker({
+                  position: userLoc,
+                  map,
+                  title: "You are here",
+                  icon: "http://maps.google.com/mapfiles/ms/icons/blue-dot.png",
+                });
+                map.setCenter(userLoc);
+              } else userMarker.setPosition(userLoc);
+              if (!service) service = new google.maps.places.PlacesService(map);
+            },
+            () => alert("Location access denied."),
+            { enableHighAccuracy: true, maximumAge: 10000, timeout: 5000 }
+          );
+        } else alert("Geolocation not supported.");
+      }
+
+      // Load Custom Search
+      document.getElementById("search-btn").onclick = () => {
+        const query = document.getElementById("search-input").value.trim();
+        if (!query) return alert("Please type a search term.");
+        loadCategory(query, null);
+      };
+
+      // AI Ranking
+      function aiRank(places) {
+        return places
+          .map((p) => ({
+            ...p,
+            score: (p.rating ? p.rating * 0.6 : 0) + ((5 - (p.distanceKm || 0)) * 0.4),
+          }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 5);
+      }
+
+      // Distance Helper
+      function calcDistance(lat1, lon1, lat2, lon2) {
+        const R = 6371;
+        const dLat = ((lat2 - lat1) * Math.PI) / 180;
+        const dLon = ((lon2 - lon1) * Math.PI) / 180;
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+          Math.sin(dLon / 2) ** 2;
+        return (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2);
+      }
+
+      // Load Category / Keyword
+      function loadCategory(category, button) {
+        if (button) {
+          document.querySelectorAll(".category").forEach((b) => b.classList.remove("active"));
+          button.classList.add("active");
+        }
+        if (!userLoc) return alert("Waiting for live location...");
+
+        const isBrand = brandKeywords.includes(category) || isNaN(category);
+        const request = isBrand
+          ? { location: userLoc, radius: 4000, keyword: category }
+          : { location: userLoc, radius: 3000, type: category };
+
+        service.nearbySearch(request, (results, status) => {
+          if (status !== google.maps.places.PlacesServiceStatus.OK || !results.length) {
+            document.getElementById("places").innerHTML = `<p style='text-align:center;color:#888'>No results found nearby for "${category}".</p>`;
+            return;
+          }
+
+          const places = results.map((p) => {
+            const dist = p.geometry
+              ? calcDistance(userLoc.lat, userLoc.lng, p.geometry.location.lat(), p.geometry.location.lng())
+              : 0;
+            return { ...p, distanceKm: parseFloat(dist) };
+          });
+
+          const ranked = aiRank(places);
+          renderPlaces(ranked);
+          addToHistory(category, ranked);
+
+          ranked.forEach((p) => {
+            if (p.geometry && p.geometry.location) {
+              new google.maps.Marker({
+                map,
+                position: p.geometry.location,
+                icon: "http://maps.google.com/mapfiles/ms/icons/red-dot.png",
+                title: p.name,
+              });
+            }
+          });
+        });
+      }
+
+      // Route + ETA
+      function openInGoogleMaps(destLat, destLng, name) {
+        if (!userLoc) return alert("Waiting for your location...");
+        const url = `https://www.google.com/maps/dir/?api=1&origin=${userLoc.lat},${userLoc.lng}&destination=${destLat},${destLng}&travelmode=driving`;
+        window.open(url, "_blank");
+        showRouteInfo(destLat, destLng, name);
+      }
+
+      function showRouteInfo(destLat, destLng, name) {
+        const request = {
+          origin: userLoc,
+          destination: { lat: destLat, lng: destLng },
+          travelMode: google.maps.TravelMode.DRIVING,
+        };
+        directionsService.route(request, (result, status) => {
+          if (status === "OK") {
+            directionsRenderer.setDirections(result);
+            const route = result.routes[0].legs[0];
+            document.getElementById("route-info").innerHTML = `
+              <b>${name}</b><br>
+              🚗 Distance: ${route.distance.text} | ⏱️ Duration: ${route.duration.text}
+            `;
+          } else {
+            document.getElementById("route-info").innerText = "Could not calculate route.";
+          }
+        });
+      }
+
+      // Render Results
+      function renderPlaces(ranked) {
+        document.getElementById("places").innerHTML = ranked
+          .map(
+            (p, i) => `
+          <div class="place-card"
+            onclick="openInGoogleMaps(${p.geometry.location.lat()}, ${p.geometry.location.lng()}, '${p.name.replace(/'/g, "\\'")}')">
+            <div class="place-name">${i + 1}. ${p.name}</div>
+            <div class="place-details">
+              ⭐ <span class="star">${p.rating || "N/A"}</span> |
+              ${p.vicinity || "No address"}<br>
+              🚗 ${p.distanceKm} km | AI Score: ${p.score.toFixed(2)}
+            </div>
+          </div>`
+          )
+          .join("");
+      }
+
+      // History
+      function addToHistory(category, ranked) {
+        const time = new Date().toLocaleString();
+        ranked.forEach((p) => {
+          historyLog.push({
+            name: p.name,
+            category,
+            distance: p.distanceKm,
+            score: p.score.toFixed(2),
+            time,
+            lat: p.geometry.location.lat(),
+            lng: p.geometry.location.lng(),
+          });
+        });
+        renderHistory();
+      }
+
+      function renderHistory() {
+        const list = historyLog.slice(-20).reverse();
+        document.getElementById("history").innerHTML = list
+          .map(
+            (h, i) => `
+            <div class="history-item"
+              onclick="openInGoogleMaps(${h.lat}, ${h.lng}, '${h.name.replace(/'/g, "\\'")}')">
+              <strong>${i + 1}. ${h.name}</strong><br>
+              ${h.category} — ${h.distance} km | Score: ${h.score}<br>
+              <span class="timestamp">🕒 ${h.time}</span>
+            </div>`
+          )
+          .join("");
+      }
+    </script>
+
+    <!-- Replace with your Google Maps API Key -->
+    <script
+      async
+      defer
+      src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAOXy4uQitN4k76ZTkp9j-YNU559KpQaX8&libraries=places&callback=initMap"
+    ></script>
+  </body>
+</html>
